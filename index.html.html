@@ -1,0 +1,137 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TractorTrack</title>
+<meta name="claude:search" content="TractorTrack is a tractor business notebook. Record daily farm work by hours and minutes, see bills per customer, and track payments and pending balances.">
+<link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f6f1;--card:#fff;--ink:#17251b;--mute:#5d6d61;--green:#1f6b3a;--sun:#f2b705;--red:#b3372b;--line:#d8e1d6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101a13;--card:#19261d;--ink:#eaf2ea;--mute:#9fb0a3;--green:#6cc98a;--red:#ff8c7d;--line:#2d3f32;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101a13;--card:#19261d;--ink:#eaf2ea;--mute:#9fb0a3;--green:#6cc98a;--red:#ff8c7d;--line:#2d3f32;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Mukta,system-ui,sans-serif}
+header,main{max-width:760px;margin:auto;padding:12px 14px}h1{margin:0;color:var(--green)}h2{font-size:1.15rem;margin:18px 0 8px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+button,input,select,a.btn{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:9px 12px;text-decoration:none}
+input,select{width:100%}label{display:block;margin-bottom:10px;font-weight:600}
+button{cursor:pointer}nav button.on,button.main{background:var(--sun);color:#1c1600;border-color:var(--sun);font-weight:800}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}.card b{display:block;font-size:1.5rem}
+.row{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);padding:9px 0;flex-wrap:wrap}
+small{color:var(--mute);display:block}.due{color:var(--red)}
+.bars{display:flex;gap:6px;height:130px;align-items:flex-end;text-align:center;font-size:.8rem}.bars div{flex:1}.bars i{display:block;background:var(--green);border-radius:4px 4px 0 0}
+#msg{position:fixed;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:12px;border-radius:8px;text-align:center}
+[hidden]{display:none!important}mark{background:var(--sun);color:#1c1600;border-radius:5px;padding:1px 7px;font-weight:800;white-space:nowrap}
+</style>
+<header><h1>TractorTrack</h1><small id="mode">Loading your records…</small>
+<nav><button data-go="home">Dashboard</button><button data-go="add">Add work</button><button data-go="cust">Customers</button><button data-go="types">Work types</button></nav></header>
+<main>
+<section id="home"></section>
+<section id="add" hidden><h2 id="formTitle">Add tractor work</h2>
+<label>Date<input type="date" id="date"></label>
+<label>Customer<select id="who"></select></label>
+<label id="newWho">New customer name<input id="whoName"></label>
+<label>Work type<select id="type"></select></label>
+<label id="newType">New work type<input id="typeName"></label>
+<div class="grid"><label>Hours<input type="number" id="h" min="0" value="1"></label><label>Additional minutes<input type="number" id="m" min="0" max="59" value="0"></label></div>
+<label>Hourly rate (₹)<input type="number" id="rate" min="1" value="1300"></label>
+<label>Notes (optional)<input id="note"></label>
+<p class="card">Amount<b id="amt"></b></p>
+<button class="main" id="save" disabled>Save work</button></section>
+<section id="cust" hidden><h2>Add customer</h2><div class="grid"><input id="nn" placeholder="Customer name"><input id="np" type="tel" placeholder="Mobile (optional)"><input id="nv" placeholder="Village (optional)"><button class="main" id="nAdd">Add customer</button></div><h2>Hours by customer</h2><label>Month (leave empty for all time)<input type="month" id="per"></label><input id="find" placeholder="Search customers"><div id="list"></div></section>
+<section id="one" hidden><div id="sum"></div>
+<h2>Receipt form</h2><div class="grid"><input type="number" id="pay" min="1" placeholder="Amount received ₹" aria-label="Amount received"><input type="date" id="payDate" aria-label="Payment date"><select id="mode2" aria-label="Paid by"><option>Cash</option><option>UPI</option><option>Bank transfer</option></select><input id="pnote" placeholder="Note (optional)"><button class="main" id="paySave">Save and make receipt</button></div><div id="receipt"></div>
+<h2>Monthly bill</h2><input type="month" id="month"><div id="bill"></div>
+<h2>History</h2><div id="hist"></div>
+<h2>Customer details</h2><div class="grid"><input id="cn" placeholder="Name"><input id="cp" type="tel" placeholder="Mobile"><input id="cv" placeholder="Village"><button id="cSave">Save details</button></div></section>
+<section id="types" hidden><h2>Work types</h2><div id="tlist"></div><div class="grid"><input id="tn" placeholder="New work type"><button class="main" id="tAdd">Add work type</button></div></section>
+</main>
+<div id="msg" role="status" hidden></div>
+<script>
+const $=s=>document.getElementById(s),COLS=['customers','jobs','payments','types'],S={customers:{},jobs:{},payments:{},types:{}};
+let db=null,cur=null,edit=null,timer;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const rs=n=>'₹'+Math.round(n).toLocaleString('en-IN');
+const dur=m=>Math.floor(m/60)+' hr '+(m%60)+' min';
+const day=d=>d.split('-').reverse().join('/');
+const all=c=>Object.entries(S[c]).map(([id,v])=>({...v,id})).filter(v=>!v.deleted);
+const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
+const amount=j=>Math.round(j.min*j.rate/60);
+const types=()=>Object.entries({karigattu:{name:'Karigattu'},ploughing:{name:'Land Ploughing'},...S.types}).map(([id,v])=>({...v,id})).filter(v=>!v.deleted);
+const stats=id=>{const j=all('jobs').filter(x=>x.cid==id),p=all('payments').filter(x=>x.cid==id);return{j,p,min:sum(j,x=>x.min),bill:sum(j,amount),paid:sum(p,x=>x.amt)}};
+const bal=s=>s.bill-s.paid;
+const balText=b=>b<0?'Advance '+rs(-b):'Balance '+rs(b);
+function toast(t){$('msg').textContent=t;$('msg').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('msg').hidden=true,3500)}
+async function put(c,id,v){
+ try{
+  if(db)await db.doc(c+'/'+id).set(v);
+  else{localStorage.setItem('tractortrack',JSON.stringify({...S,[c]:{...S[c],[id]:v}}))}
+  S[c][id]=v;render();return true;
+ }catch(e){toast('Not saved. Check your connection and access, then try again.');return false}
+}
+function go(v){for(const s of document.querySelectorAll('section'))s.hidden=s.id!=v;for(const b of document.querySelectorAll('nav button'))b.className=b.dataset.go==v?'on':'';scrollTo(0,0)}
+function options(el,items,extra){const old=el.value;el.innerHTML=items.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join('')+`<option value="+">${extra}</option>`;if([...el.options].some(o=>o.value==old))el.value=old}
+function calc(){$('newWho').hidden=$('who').value!='+';$('newType').hidden=$('type').value!='+';$('amt').textContent=rs(((+$('h').value)*60+(+$('m').value))*$('rate').value/60)}
+const jobRow=(j,tools)=>`<div class="row"><span>${esc(S.customers[j.cid]?.name)} · ${esc(j.type)}<small>${day(j.date)}, <mark>${dur(j.min)}</mark> at ${rs(j.rate)}/hr${j.note?', '+esc(j.note):''}</small></span><span><mark>${rs(amount(j))}</mark> ${tools?`<button data-edit="${j.id}">Edit</button> <button data-del="jobs/${j.id}">Delete</button>`:''}</span></div>`;
+function render(){
+ const jobs=all('jobs'),t=today(),td=jobs.filter(j=>j.date==t),mo=jobs.filter(j=>j.date.startsWith(t.slice(0,7))),cs=all('customers');
+ const cards=[['Total customers',cs.length],["Today's work",td.length+' jobs'],["Today's hours",dur(sum(td,j=>j.min))],['Hours this month',dur(sum(mo,j=>j.min))],['Earnings this month',rs(sum(mo,amount))],['Payments received',rs(sum(all('payments'),p=>p.amt))],['Pending payments',rs(sum(cs,c=>Math.max(0,bal(stats(c.id)))))]];
+ const week=[...Array(7)].map((_,i)=>{const d=new Date(t);d.setUTCDate(d.getUTCDate()-6+i);const k=d.toISOString().slice(0,10);return[k,sum(jobs.filter(j=>j.date==k),j=>j.min)/60]});
+ const max=Math.max(1,...week.map(w=>w[1]));
+ const recent=jobs.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8);
+ $('home').innerHTML=`<div class="grid">${cards.map(c=>`<div class="card">${c[0]}<b>${c[1]}</b></div>`).join('')}</div><h2>Hours in the last 7 days</h2><div class="bars card">${week.map(([k,h])=>`<div>${+h.toFixed(1)}<i style="height:${h/max*70}px"></i>${day(k).slice(0,5)}</div>`).join('')}</div><h2>Recent work</h2>${recent.map(j=>jobRow(j)).join('')||'<p>No work saved yet. Tap “Add work” to record the first job.</p>'}`;
+ options($('who'),cs.map(c=>[c.id,c.name]),'+ New customer');
+ options($('type'),types().map(x=>[x.name,x.name]),'+ New work type');
+ $('list').innerHTML=cs.filter(c=>c.name.toLowerCase().includes($('find').value.toLowerCase())).map(c=>{const s=stats(c.id);return`<div class="row"><span>${esc(c.name)}<small>${esc([c.village,c.phone].filter(Boolean).join(', '))}</small><b>${dur(sum(s.j.filter(j=>j.date.startsWith($('per').value)),j=>j.min))} worked</b><small>All time: billed ${rs(s.bill)}, paid ${rs(s.paid)}</small></span><span><b class="${bal(s)>0?'due':''}">${balText(bal(s))}</b> <button data-open="${c.id}">Open</button></span></div>`}).join('')||'<p>No customers to show.</p>';
+ $('tlist').innerHTML=types().map(x=>`<div class="row"><input data-type="${esc(x.id)}" value="${esc(x.name)}" aria-label="Work type name" style="flex:1;width:auto"><button data-ren="${esc(x.id)}">Rename</button><button data-del="types/${esc(x.id)}">Delete</button></div>`).join('');
+ calc();if(cur)profile();
+}
+function profile(){
+ const c=S.customers[cur],s=stats(cur),m=$('month').value,mj=s.j.filter(j=>j.date.startsWith(m)).sort((a,b)=>a.date.localeCompare(b.date));
+ $('sum').innerHTML=`<h2>${esc(c.name)}</h2><div class="grid">${[['Total hours',dur(s.min)],['Total bill',rs(s.bill)],['Amount paid',rs(s.paid)],['Remaining',balText(bal(s))]].map(x=>`<div class="card">${x[0]}<b>${x[1]}</b></div>`).join('')}</div>`;
+ const text=`TractorTrack bill: ${c.name}, ${m}\n`+mj.map(j=>`${day(j.date)} ${j.type}, ${dur(j.min)}: ${rs(amount(j))}`).join('\n')+`\nMonth total: ${dur(sum(mj,j=>j.min))}, ${rs(sum(mj,amount))}\nOverall: ${balText(bal(s))}`;
+ let ph=String(c.phone||'').replace(/\D/g,'');if(ph.length==10)ph='91'+ph;
+ $('bill').innerHTML=mj.length?`<div class="card" style="white-space:pre-line;margin:8px 0">${esc(text)}</div><a class="btn" target="_blank" rel="noopener" href="https://wa.me/${ph}?text=${encodeURIComponent(text)}">Send on WhatsApp</a>`:'<p>No work in this month.</p>';
+ $('hist').innerHTML=[...s.j.map(j=>[j.date,jobRow(j,1)]),...s.p.map(p=>[p.date,`<div class="row"><span>Payment received<small>${day(p.date)}${p.by?', '+esc(p.by):''}</small></span><span><mark>${rs(p.amt)}</mark> <button data-rec="${p.id}">Receipt</button> <button data-del="payments/${p.id}">Delete</button></span></div>`])].sort((a,b)=>b[0].localeCompare(a[0])).map(x=>x[1]).join('');
+}
+function receipt(id){const p=S.payments[id],c=S.customers[p.cid];const text=`TractorTrack payment receipt\nReceipt no: ${id.slice(-6).toUpperCase()}\nDate: ${day(p.date)}\nReceived from: ${c.name}\nAmount: ${rs(p.amt)}${p.by?'\nPaid by: '+p.by:''}${p.note?'\nNote: '+p.note:''}\nAs of today: ${balText(bal(stats(p.cid)))}`;let ph=String(c.phone||'').replace(/\D/g,'');if(ph.length==10)ph='91'+ph;$('receipt').innerHTML=`<div class="card" style="white-space:pre-line;margin:8px 0">${esc(text)}</div><a class="btn" target="_blank" rel="noopener" href="https://wa.me/${ph}?text=${encodeURIComponent(text)}">Send receipt on WhatsApp</a>`;$('receipt').scrollIntoView({block:'nearest'})}
+function reset(){edit=null;$('formTitle').textContent='Add tractor work';$('date').value=today();$('whoName').value=$('typeName').value=$('note').value='';$('h').value=1;$('m').value=0;$('rate').value=1300;calc()}
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.go){if(d.go=='add')reset();go(d.go)}
+ if(d.rec)receipt(d.rec);
+ if(d.open){cur=d.open;$('receipt').innerHTML='';const c=S.customers[cur];$('cn').value=c.name;$('cp').value=c.phone||'';$('cv').value=c.village||'';$('pay').value='';profile();go('one')}
+ if(d.edit){const j=S.jobs[d.edit];reset();edit=d.edit;$('formTitle').textContent='Edit work';$('date').value=j.date;$('who').value=j.cid;if(![...$('type').options].some(o=>o.value==j.type))$('type').add(new Option(j.type,j.type));$('type').value=j.type;$('h').value=Math.floor(j.min/60);$('m').value=j.min%60;$('rate').value=j.rate;$('note').value=j.note;calc();go('add')}
+ if(d.del){if(!d.sure){d.sure=1;b.textContent='Tap again to delete';return}const[c,id]=d.del.split('/');if(await put(c,id,{...S[c][id],deleted:true})){$('receipt').innerHTML='';toast('Deleted')}}
+ if(d.ren){const n=document.querySelector(`[data-type="${d.ren}"]`).value.trim();if(n&&await put('types',d.ren,{name:n}))toast('Work type renamed')}
+});
+$('save').onclick=async()=>{
+ const min=(+$('h').value)*60+(+$('m').value),rate=+$('rate').value,date=$('date').value;
+ let cid=$('who').value,type=$('type').value;
+ const name=$('whoName').value.trim(),tname=$('typeName').value.trim();
+ if(!date||!(min>0)||!(rate>0)||+$('m').value>59||+$('h').value<0||+$('m').value<0||(cid=='+'&&!name)||(type=='+'&&!tname))return toast('Fill in date, customer, work type, time (minutes 0–59) and rate.');
+ $('save').disabled=true;
+ let ok=true;
+ if(cid=='+'){const same=all('customers').find(c=>c.name.toLowerCase()==name.toLowerCase());cid=same?same.id:uid();if(!same)ok=await put('customers',cid,{name})}
+ if(ok&&type=='+'){type=tname;ok=await put('types',uid(),{name:tname})}
+ if(ok&&await put('jobs',edit||uid(),{date,cid,type,min,rate,note:$('note').value.trim()})){reset();toast(`Work saved: ${S.customers[cid].name}, ${rs(min*rate/60)}`)}
+ $('save').disabled=false;
+};
+$('paySave').onclick=async()=>{const amt=+$('pay').value;if(!(amt>0)||!$('payDate').value)return toast('Enter the amount and date.');$('paySave').disabled=true;const id=uid();if(await put('payments',id,{cid:cur,amt,date:$('payDate').value,by:$('mode2').value,note:$('pnote').value.trim()})){$('pay').value=$('pnote').value='';receipt(id);toast('Payment saved')}$('paySave').disabled=false};
+$('cSave').onclick=async()=>{const name=$('cn').value.trim();if(name&&await put('customers',cur,{name,phone:$('cp').value.trim(),village:$('cv').value.trim()}))toast('Details saved')};
+$('tAdd').onclick=async()=>{const name=$('tn').value.trim();if(name&&await put('types',uid(),{name})){$('tn').value='';toast('Work type added')}};
+$('nAdd').onclick=async()=>{const name=$('nn').value.trim();if(!name)return toast('Enter the customer name.');if(all('customers').some(c=>c.name.toLowerCase()==name.toLowerCase()))return toast('This customer already exists.');$('nAdd').disabled=true;if(await put('customers',uid(),{name,phone:$('np').value.trim(),village:$('nv').value.trim()})){$('nn').value=$('np').value=$('nv').value='';toast('Customer added')}$('nAdd').disabled=false};
+$('per').oninput=render;$('add').oninput=calc;$('find').oninput=render;$('month').oninput=profile;
+$('month').value=today().slice(0,7);$('payDate').value=today();reset();go('home');render();
+(async()=>{
+ db=window.claude?await window.claude.use('db'):null;
+ if(db){
+  const seen=new Set();
+  for(const c of COLS)db.collection(c).onSnapshot(q=>{S[c]={};q.docs.forEach(d=>S[c][d.id]={...d.data()});seen.add(c);if(seen.size==4){$('save').disabled=false;$('mode').textContent='Records are saved online.'}render()},()=>$('mode').textContent='Could not load records. Reopen the page to try again.');
+ }else{
+  try{Object.assign(S,JSON.parse(localStorage.getItem('tractortrack'))||{})}catch(e){}
+  $('save').disabled=false;$('mode').textContent='Records are saved on this device only.';render();
+ }
+})();
+</script>
